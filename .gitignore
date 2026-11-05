@@ -223,4 +223,5 @@ __marimo__/
 *.tfstate.*
 crash.log
 terraform.tfvars
+backend.hcl
 *.tfplan

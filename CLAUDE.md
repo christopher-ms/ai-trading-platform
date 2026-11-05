@@ -44,7 +44,7 @@ venv/Scripts/python.exe -m unittest discover -s tests -t . -v
 
 Deployment to EC2 (systemd service, CloudWatch logs, instance role) is in `docs/DEPLOY.md` and `deploy/`.
 
-Email alerting is Terraform in `terraform/` (SNS topic `trading-bot-alerts` with an email subscription, plus a `trading-bot-offline` alarm that fires after 90 minutes with no log lines in `/trading-bot/trading.log`, 24/7). Run `terraform init` / `plan` / `apply` from that directory; the alert address lives in the gitignored `terraform/terraform.tfvars`. `scripts/terraform-alerts-iam-policy.json` is the least-privilege policy for running it. CloudWatch alarm emails only carry alarm metadata, never log text, so anything that needs log content in an email (e.g. the daily summary) can't be done with metric filters alone.
+Email alerting is Terraform in `terraform/` (SNS topic `trading-bot-alerts` with an email subscription, plus a `trading-bot-offline` alarm that fires after 90 minutes with no log lines in `/trading-bot/trading.log`, 24/7). `terraform/ecr.tf` holds the `trading-bot` ECR repository; its tag rules are in `docs/INFRA_PLAN.md`. Run `terraform init -backend-config=backend.hcl` / `plan` / `apply` from that directory; state lives in S3, and `terraform/backend.hcl` (gitignored, since it names the bucket) holds the backend settings. The bucket itself comes from `terraform/bootstrap/`, a separate root with local state. The alert address lives in the gitignored `terraform/terraform.tfvars`. `scripts/terraform-alerts-iam-policy.json` is the least-privilege policy for running it. CloudWatch alarm emails only carry alarm metadata, never log text, so anything that needs log content in an email (e.g. the daily summary) can't be done with metric filters alone.
 
 ## Architecture
 
