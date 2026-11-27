@@ -18,7 +18,8 @@
                 "ecr:UploadLayerPart",
                 "ecr:CompleteLayerUpload",
                 "ecr:PutImage",
-                "ecr:DescribeImages"
+                "ecr:DescribeImages",
+                "ecr:BatchGetImage"
             ],
             "Resource": "arn:aws:ecr:us-east-1:*:repository/trading-bot"
         }

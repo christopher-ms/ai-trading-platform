@@ -11,7 +11,7 @@
             "Condition": {
                 "StringEquals": {
                     "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-                    "token.actions.githubusercontent.com:sub": "repo:christopher-ms/ai-trading-platform:ref:refs/heads/main"
+                    "token.actions.githubusercontent.com:sub": "repo:christopher-ms@160685754/ai-trading-platform@1346808699:ref:refs/heads/main"
                 }
             }
         }
