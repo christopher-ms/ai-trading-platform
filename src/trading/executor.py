@@ -4,9 +4,9 @@ from dataclasses import dataclass
 
 from alpaca.common.exceptions import APIError
 from alpaca.trading.client import TradingClient
-from alpaca.trading.enums import OrderSide, TimeInForce
+from alpaca.trading.enums import OrderSide, QueryOrderStatus, TimeInForce
 from alpaca.trading.models import Order
-from alpaca.trading.requests import MarketOrderRequest
+from alpaca.trading.requests import GetOrdersRequest, MarketOrderRequest
 
 from src.config import ALPACA_API_KEY, ALPACA_SECRET_KEY, STOP_LOSS_PCT
 from src.data.market import get_live_price
@@ -104,6 +104,25 @@ def get_open_position_quantities(client: TradingClient) -> dict[str, float]:
     """
     positions = client.get_all_positions()
     return {position.symbol: float(position.qty) for position in positions}
+
+
+def get_pending_buy_symbols(client: TradingClient) -> set[str]:
+    """
+    Fetch the symbols that have an open (not yet filled) BUY order.
+
+    A BUY that comes back PENDING from the fill poll isn't a position
+    yet, so get_all_positions() can't see it. Without this, the next
+    cycle could buy the same symbol again or go past
+    MAX_OPEN_POSITIONS while the first order is still queued.
+
+    Args:
+        client: Alpaca trading client.
+
+    Returns:
+        Symbols with at least one open BUY order.
+    """
+    request = GetOrdersRequest(status=QueryOrderStatus.OPEN, side=OrderSide.BUY)
+    return {order.symbol for order in client.get_orders(request)}
 
 
 def submit_market_order(
@@ -204,6 +223,7 @@ def execute_signal(signal: TradingSignal) -> TradeResult:
         client = get_trading_client()
         portfolio_value = get_portfolio_value(client)
         open_positions = get_open_position_quantities(client)
+        pending_buys = get_pending_buy_symbols(client)
     except Exception as error:
         result = TradeResult(
             status="ERROR",
@@ -216,12 +236,16 @@ def execute_signal(signal: TradingSignal) -> TradeResult:
         return result
 
     current_qty = open_positions.get(signal.symbol, 0.0)
-    already_holds_symbol = signal.symbol in open_positions
+    # A queued BUY counts as held for the position cap and the
+    # no-adding rule; current_qty stays shares actually held, since
+    # that's what a SELL can sell.
+    held_or_pending = set(open_positions) | pending_buys
+    already_holds_symbol = signal.symbol in held_or_pending
 
     decision = evaluate_signal(
         signal,
         portfolio_value=portfolio_value,
-        open_position_count=len(open_positions),
+        open_position_count=len(held_or_pending),
         already_holds_symbol=already_holds_symbol,
     )
 

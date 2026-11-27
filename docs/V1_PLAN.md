@@ -1,0 +1,62 @@
+# v1.0 Wrap-up Plan
+
+Originally planned for Nov 21–29, 2026. Revised on Nov 26: by then none of the Nov 21–25 items had been started, so the container cutover moved from Thanksgiving to the weekend of Nov 28–29. A weekend works for the same reason a holiday does: the market is closed, so nothing can trade while the bot is between hosts.
+
+Progress and decisions also go in `docs/PROJECT_LOG.md`; problems and test runs go in `docs/ISSUES.md`.
+
+## Thu Nov 26 (Thanksgiving, market closed)
+
+- [x] Holiday and early-close awareness in the local market-hours fallback, with tests (ISSUES #21). Alpaca's clock already handled holidays; the gap was the fallback used when that clock call fails.
+      Done: tests pass for Nov 26 (closed), Nov 27 (1pm close), Dec 24 (1pm close), Dec 25 and Jan 1 2027 (closed).
+- [x] Does a PENDING (queued) BUY count toward the trade cap, the position cap and the "already held" rule? It counted toward the trade cap (ISSUES #5) but not the other two. Fixed (ISSUES #22).
+- [x] Proof that exits still run when Finnhub/Anthropic are down: `src/main.py::run()` calls `check_open_positions()` before `monitoring.run_health_checks()`, and `tests/test_main.py` checks that order.
+- [ ] Commit and push (`da66078` is also still unpushed).
+
+## Fri Nov 27 (market closes at 1pm)
+
+- [ ] No changes before 1pm. After the close, deploy with `push.sh`. Check the server's tests pass, `STOCKS` is right, and the logs are clean.
+- [ ] AWS console, as `chris`: GitHub OIDC provider, plus a role trusted only by this repo's `main` branch (`sub` = `repo:<owner>/<repo>:ref:refs/heads/main`, `aud` = `sts.amazonaws.com`) and allowed to push only to the `trading-bot` ECR repo. Store the role ARN as a GitHub repo variable, not in the code (public repo).
+- [ ] GitHub Actions workflow runs the unit tests (90 now) on every push and PR. The test job needs no AWS access.
+      Done when: there's a green check on GitHub.
+
+## Sat Nov 28
+
+- [ ] The workflow builds the image and pushes it to ECR, tagged with the commit SHA (never `latest`; see `docs/INFRA_PLAN.md`). Only on `main`, and only after the tests pass.
+      Done when: the SHA tag shows in the ECR console.
+- [ ] Prepare EC2 (no cutover yet):
+  - Give the instance role ECR pull permission.
+  - Install Docker.
+  - Set the IMDSv2 hop limit to 2, so the container can reach the instance role.
+  - Mount the host's `logs/` into the container so the CloudWatch agent still ships it. The container runs as uid 1000 (`bot`), so the host directory must be writable by uid 1000.
+- [ ] Write the rollback commands down: stop the container, then `systemctl enable --now trading-bot`.
+
+## Sun Nov 29 (cutover)
+
+- [ ] Run the container on EC2 in `--dry-run` while systemd is still live. This checks reading from DynamoDB and the instance-role credentials. It doesn't check writes, because dry run skips them.
+- [ ] Run `systemctl stop` and `systemctl disable` on the trading-bot service. Disable it but don't delete it, so you can roll back.
+- [ ] Start the container in live mode with an explicit override of the `--dry-run` default, `--env-file`, and `--restart unless-stopped`.
+- [ ] Verify:
+  - DynamoDB state was restored.
+  - CloudWatch logs are flowing.
+  - The offline alarm is still OK.
+- [ ] Reboot the instance and confirm only one copy comes back: the container, not systemd.
+
+## Mon Nov 30 (first live day in the container)
+
+- [ ] Watch the first live cycles with `aws logs tail`. Make no changes during market hours.
+- [ ] After the first live cycle, confirm DynamoDB rows are being written.
+
+## Week of Nov 30 (light)
+
+- [ ] README, architecture diagram, and screenshots (no account ID).
+- [ ] Resume and LinkedIn bullets (SAA, this project, Lockheed bullets with real numbers), plus 20 minutes of unaided Python.
+- [ ] Stretch: Terraform imports (DynamoDB, log group, EC2 role) OR local Kubernetes.
+- [ ] Final commit, tag v1.0, and a 1-hour recall session.
+
+## Recall (no notes)
+
+- What does OIDC replace, and why is that safer than stored AWS keys?
+- Why immutable tags, and what does that force the workflow to do?
+- Why cut over while the market is closed?
+- Why must only one live copy ever run? How could a reboot break that?
+- What happens when the container restarts mid-day? (DynamoDB restore)
