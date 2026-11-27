@@ -10,14 +10,15 @@ Progress and decisions also go in `docs/PROJECT_LOG.md`; problems and test runs 
       Done: tests pass for Nov 26 (closed), Nov 27 (1pm close), Dec 24 (1pm close), Dec 25 and Jan 1 2027 (closed).
 - [x] Does a PENDING (queued) BUY count toward the trade cap, the position cap and the "already held" rule? It counted toward the trade cap (ISSUES #5) but not the other two. Fixed (ISSUES #22).
 - [x] Proof that exits still run when Finnhub/Anthropic are down: `src/main.py::run()` calls `check_open_positions()` before `monitoring.run_health_checks()`, and `tests/test_main.py` checks that order.
-- [ ] Commit and push (`da66078` is also still unpushed).
+- [x] Commit and push. Done Nov 27: `ced2e52`, with `da66078` pushed too.
 
 ## Fri Nov 27 (market closes at 1pm)
 
 - [ ] No changes before 1pm. After the close, deploy with `push.sh`. Check the server's tests pass, `STOCKS` is right, and the logs are clean.
 - [ ] AWS console, as `chris`: GitHub OIDC provider, plus a role trusted only by this repo's `main` branch (`sub` = `repo:<owner>/<repo>:ref:refs/heads/main`, `aud` = `sts.amazonaws.com`) and allowed to push only to the `trading-bot` ECR repo. Store the role ARN as a GitHub repo variable, not in the code (public repo).
-- [ ] GitHub Actions workflow runs the unit tests (90 now) on every push and PR. The test job needs no AWS access.
-      Done when: there's a green check on GitHub.
+      Policies to paste: `scripts/github-oidc-trust-policy.json` (replace `<ACCOUNT_ID>`) and `scripts/github-ecr-push-iam-policy.json`.
+- [x] GitHub Actions workflow runs the unit tests (90 now) on every push and PR. The test job needs no AWS access.
+      Done Nov 27: `.github/workflows/tests.yml`, first run on `f1f36af` green.
 
 ## Sat Nov 28
 
