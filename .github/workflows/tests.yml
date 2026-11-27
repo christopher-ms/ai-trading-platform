@@ -14,9 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: pip
@@ -29,8 +29,9 @@ jobs:
 
   # Pushes to main only, after the tests pass; pull requests run the tests
   # alone. The role's trust policy (scripts/github-oidc-trust-policy.json)
-  # only accepts sub = repo:<owner>/<repo>:ref:refs/heads/main, so no
-  # `environment:` key here: it would change the sub claim and the role
+  # only accepts this repo's main branch. The repo uses GitHub's immutable
+  # (ID-based) subject, so sub = repo:<owner>@<id>/<repo>@<id>:ref:refs/heads/main.
+  # No `environment:` key here: it would change the sub claim and the role
   # would refuse the token.
   build-and-push:
     needs: unittest
@@ -46,10 +47,10 @@ jobs:
       # `latest` (docs/INFRA_PLAN.md).
       IMAGE_TAG: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: us-east-1
