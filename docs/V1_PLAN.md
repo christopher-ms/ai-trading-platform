@@ -14,16 +14,18 @@ Progress and decisions also go in `docs/PROJECT_LOG.md`; problems and test runs 
 
 ## Fri Nov 27 (market closes at 1pm)
 
-- [ ] No changes before 1pm. After the close, deploy with `push.sh`. Check the server's tests pass, `STOCKS` is right, and the logs are clean.
-- [ ] AWS console, as `chris`: GitHub OIDC provider, plus a role trusted only by this repo's `main` branch (`sub` = `repo:<owner>/<repo>:ref:refs/heads/main`, `aud` = `sts.amazonaws.com`) and allowed to push only to the `trading-bot` ECR repo. Store the role ARN as a GitHub repo variable, not in the code (public repo).
+- [x] No changes before 1pm. After the close, deploy with `push.sh`. Check the server's tests pass, `STOCKS` is right, and the logs are clean.
+      Done Nov 27: service restarted 18:57 UTC and restored the day's state from DynamoDB. At 1:57pm ET the local pre-filter itself reported the market closed, which only the new holiday table does.
+- [x] AWS console, as `chris`: GitHub OIDC provider, plus a role trusted only by this repo's `main` branch (`aud` = `sts.amazonaws.com`) and allowed to push only to the `trading-bot` ECR repo. Store the role ARN on GitHub, not in the code (public repo).
+      Done Nov 27: role `github-actions-ecr-push`, ARN in the `AWS_ROLE_ARN` repo secret. The `sub` had to use GitHub's ID-based format (`docs/POSTMORTEMS.md`).
       Policies to paste: `scripts/github-oidc-trust-policy.json` (replace `<ACCOUNT_ID>`) and `scripts/github-ecr-push-iam-policy.json`.
 - [x] GitHub Actions workflow runs the unit tests (90 now) on every push and PR. The test job needs no AWS access.
       Done Nov 27: `.github/workflows/tests.yml`, first run on `f1f36af` green.
 
 ## Sat Nov 28
 
-- [ ] The workflow builds the image and pushes it to ECR, tagged with the commit SHA (never `latest`; see `docs/INFRA_PLAN.md`). Only on `main`, and only after the tests pass.
-      Done when: the SHA tag shows in the ECR console.
+- [x] The workflow builds the image and pushes it to ECR, tagged with the commit SHA (never `latest`; see `docs/INFRA_PLAN.md`). Only on `main`, and only after the tests pass.
+      Done early, Nov 27: `14d1d89`'s full-SHA tag is in ECR (third attempt; the push role also needed `ecr:BatchGetImage`, `docs/POSTMORTEMS.md`). Actions bumped to Node 24 versions.
 - [ ] Prepare EC2 (no cutover yet):
   - Give the instance role ECR pull permission.
   - Install Docker.
