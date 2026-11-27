@@ -26,3 +26,63 @@ jobs:
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -t . -v
+
+  # Pushes to main only, after the tests pass; pull requests run the tests
+  # alone. The role's trust policy (scripts/github-oidc-trust-policy.json)
+  # only accepts sub = repo:<owner>/<repo>:ref:refs/heads/main, so no
+  # `environment:` key here: it would change the sub claim and the role
+  # would refuse the token.
+  build-and-push:
+    needs: unittest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      REPOSITORY: trading-bot
+      # The ECR repo has immutable tags: tag with the commit SHA, never
+      # `latest` (docs/INFRA_PLAN.md).
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # A re-run of the same commit would otherwise fail at the push, since
+      # an immutable tag can't be overwritten. Only "image not found" means
+      # push; any other error (e.g. a permissions problem) fails the job.
+      - name: Check whether this tag already exists
+        id: check
+        run: |
+          if aws ecr describe-images --repository-name "$REPOSITORY" \
+              --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>describe-error.txt; then
+            echo "Image $REPOSITORY:$IMAGE_TAG already exists; skipping build and push."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif grep -q ImageNotFoundException describe-error.txt; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            cat describe-error.txt
+            exit 1
+          fi
+
+      - name: Build image
+        if: steps.check.outputs.exists == 'false'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: docker build -t "$REGISTRY/$REPOSITORY:$IMAGE_TAG" .
+
+      - name: Push image
+        if: steps.check.outputs.exists == 'false'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
