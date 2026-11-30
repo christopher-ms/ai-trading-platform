@@ -12,6 +12,17 @@ set -euo pipefail
 APP_DIR=/home/ubuntu/ai-trading-platform
 cd "$APP_DIR"
 
+# Once the bot runs in Docker (docs/CONTAINER_CUTOVER.md), this script must
+# not re-enable the venv unit: two enabled units would race at boot, and two
+# live copies double-trade. Exit non-zero before changing anything, so that
+# `setup_server.sh && sudo systemctl restart trading-bot` stops here too.
+if systemctl is-enabled --quiet trading-bot-docker.service 2>/dev/null \
+    || systemctl is-active --quiet trading-bot-docker.service 2>/dev/null; then
+    echo "trading-bot-docker is enabled or running; refusing to set up the venv service." >&2
+    echo "To roll back to the venv deliberately, see docs/CONTAINER_CUTOVER.md Part C." >&2
+    exit 1
+fi
+
 if [ ! -f .env ]; then
     echo "Missing $APP_DIR/.env - copy it up from the laptop first." >&2
     exit 1

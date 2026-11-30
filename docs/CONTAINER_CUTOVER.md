@@ -16,13 +16,65 @@ Files:
 
 **Only one live copy, ever.** The two units conflict, so starting either one stops the other. A `docker run` started by hand outside systemd is *not* covered by that, so never start the live loop by hand.
 
-Placeholders: `<ACCOUNT_ID>`, `<INSTANCE_ID>`, `<server-ip>`, `<SHA>` (full 40-character commit SHA). `REGISTRY` = `<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com`, shown on the repo's page in the ECR console.
+Placeholders: `<ACCOUNT_ID>`, `<INSTANCE_ID>`, `<VOLUME_ID>`, `<SNAPSHOT_ID>`, `<server-ip>`, `<SHA>` (full 40-character commit SHA). `REGISTRY` = `<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com`, shown on the repo's page in the ECR console.
 
 ---
 
 ## Part A: prepare (safe while the venv bot is running)
 
 None of these steps restart or stop `trading-bot.service`.
+
+### A0. Grow the root volume from 8 to 16 GiB (before installing Docker)
+
+The root disk is 71% used, with 2.0 GB free. Docker plus two images (the live one and the rollback one, C2) would push it past 90%. Growing a gp3 volume is done online, with no reboot and no bot stop. Two limits to know: a volume can't be shrunk again, and it can't be modified a second time for 6 hours. The extra 8 GiB costs about $0.64 a month.
+
+**1. Find the root volume** (laptop, Git Bash):
+
+```
+aws ec2 describe-instances --instance-ids <INSTANCE_ID> --region us-east-1 \
+    --query 'Reservations[0].Instances[0].BlockDeviceMappings[?DeviceName==`/dev/sda1`].Ebs.VolumeId' --output text
+```
+
+That should print one `vol-…`, which is `<VOLUME_ID>`. If it prints nothing, drop the `[?…]` filter and pick the root device's volume.
+
+**2. Snapshot first**, and wait for it to complete:
+
+```
+aws ec2 create-snapshot --volume-id <VOLUME_ID> --region us-east-1 \
+    --description "trading-bot root before 8->16 GiB resize" \
+    --query SnapshotId --output text                     # -> <SNAPSHOT_ID>
+aws ec2 wait snapshot-completed --snapshot-ids <SNAPSHOT_ID> --region us-east-1
+```
+
+The snapshot is crash-consistent, which is fine for this disk: the bot's state lives in DynamoDB, not on it. It costs a few cents a month; delete it after a clean live week.
+
+**3. Grow the volume:**
+
+```
+aws ec2 modify-volume --volume-id <VOLUME_ID> --size 16 --region us-east-1
+aws ec2 describe-volumes-modifications --volume-ids <VOLUME_ID> --region us-east-1 \
+    --query 'VolumesModifications[0].[ModificationState,Progress]' --output text
+```
+
+Repeat the second command until it reads `optimizing` or `completed`. The filesystem can be grown as soon as it reads `optimizing`.
+
+The laptop's default AWS CLI identity is `chris` (admin), so steps 1–3 should work from the laptop as written. If a call is refused anyway (for example, a different profile is active; `aws sts get-caller-identity` shows which one), do steps 2–3 in the console as `chris`:
+- **EC2 → Volumes → the volume → Actions → Create snapshot**, and wait for *Completed*.
+- Then **Actions → Modify volume → Size 16**.
+
+**4. Grow the partition and filesystem** (on the server):
+
+```
+lsblk                     # expect nvme0n1 16G, with nvme0n1p1 (mounted on /) still ~8G
+df -hT /                  # expect ext4 (Ubuntu's default); stop here if it isn't
+sudo growpart /dev/nvme0n1 1
+sudo resize2fs /dev/nvme0n1p1
+df -h /                   # expect ~15G size, ~35% used
+```
+
+A t3 instance shows its EBS disk as NVMe, so the device is `nvme0n1` and not `xvda`. Check this with `lsblk` before running `growpart`. `growpart` only extends the partition into new free space, and it refuses if there's none. `resize2fs` grows a mounted ext4 filesystem in place.
+
+If something goes wrong here, the bot keeps running on the old 8 GiB size. A broken filesystem would mean restoring from `<SNAPSHOT_ID>`, so don't skip step 2.
 
 ### A1. ECR pull permission for the instance role (AWS console, as `chris`)
 
@@ -31,23 +83,11 @@ None of these steps restart or stop `trading-bot.service`.
 
 This is a separate policy, so the existing `trading-bot-ec2` policy (DynamoDB + logs) stays as it is and rollback is a detach. `GetAuthorizationToken` has to be `"*"` because AWS doesn't scope it to a repo. The pull actions are scoped to `trading-bot`. There's no push and no `DescribeImages`.
 
-### A2. IMDSv2 hop limit → 2 (CloudShell, as `chris`)
+### A2. IMDSv2 hop limit = 2: already satisfied
 
-A container on Docker's default bridge network is one network hop further from the metadata service than the host. With a hop limit of 1, the IMDSv2 token response is dropped before it reaches the container. boto3 then finds no credentials, and every DynamoDB call fails. Because persistence is best-effort, that shows up only as `DynamoDB |` warnings, while the bot keeps trading without state restore.
+**Nothing to change.** On Nov 29, `describe-instances`, run from the laptop (default CLI identity `chris`), showed the instance already has `HttpPutResponseHopLimit = 2`.
 
-The laptop's IAM user has no EC2 permissions, so run this in **CloudShell** (us-east-1):
-
-```
-# Current settings (note HttpPutResponseHopLimit and HttpTokens)
-aws ec2 describe-instances --instance-ids <INSTANCE_ID> --region us-east-1 \
-    --query 'Reservations[0].Instances[0].MetadataOptions'
-
-# Raise the hop limit only; leaves HttpTokens as it is
-aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --region us-east-1 \
-    --http-put-response-hop-limit 2 --http-endpoint enabled
-```
-
-It applies immediately, with no reboot, and doesn't affect the host. The console equivalent is **EC2 → Instance → Actions → Instance settings → Modify instance metadata options → Metadata response hop limit = 2**.
+Why it matters: a container on Docker's default bridge network is one network hop further from the metadata service than the host. With a hop limit of 1, the IMDSv2 token response is dropped before it reaches the container. boto3 then finds no credentials, and every DynamoDB call fails. Because persistence is best-effort, that would show up only as `DynamoDB |` warnings, while the bot kept trading without state restore. Check 1 in A6 confirms the container really gets the role's credentials.
 
 ### A3. Install Docker and the ECR credential helper (on the server)
 
@@ -132,7 +172,9 @@ systemd-analyze verify /etc/systemd/system/trading-bot-docker.service
 
 `daemon-reload` doesn't restart the running service. The only change to the venv unit is the added `Conflicts=` line.
 
-**Don't use `push.sh` + `setup_server.sh` for this.** `setup_server.sh` re-enables `trading-bot.service`. Running it after cutover would leave both units enabled. `Conflicts=` would then stop one of them at boot, but which one is undefined. Until `setup_server.sh` is changed, don't run it once the container is live.
+**Don't use `push.sh` + `setup_server.sh` for this.** `setup_server.sh` installs and enables `trading-bot.service`. It now has a guard: it exits with an error before changing anything if `trading-bot-docker` is enabled or active. A non-zero exit also stops the restart that follows it in `push.sh`'s suggested `setup_server.sh && sudo systemctl restart trading-bot`. The guard only reaches the server with the next `push.sh`, so A7 copies the units by hand.
+
+The guard can't stop a manual `sudo systemctl start|restart trading-bot`. Because of `Conflicts=`, that command would stop the container and start the venv copy. Only one copy would run, but it might not be the one you meant. Use it only for rollback (C1).
 
 Prep is done when A1–A7 pass and `trading-bot` is still the only thing running.
 
@@ -204,7 +246,7 @@ ECR keeps only the last 10 images (`docs/INFRA_PLAN.md`), but an image already p
 None of this is needed for C1; leaving it in place is harmless.
 
 - Detach `trading-bot-ec2-ecr-pull` from the `trading-bot-ec2` role.
-- Hop limit back to 1 (CloudShell): `aws ec2 modify-instance-metadata-options --instance-id <INSTANCE_ID> --region us-east-1 --http-put-response-hop-limit 1`
+- Leave the hop limit at 2: it was already 2 before this plan (A2). Leave the 16 GiB volume too, since a volume can't be shrunk.
 - `sudo rm /etc/systemd/system/trading-bot-docker.service /etc/trading-bot/image.env && sudo systemctl daemon-reload`
 - `sudo apt-get purge -y docker.io amazon-ecr-credential-helper && sudo rm -rf /var/lib/docker /root/.docker`
 
@@ -212,6 +254,7 @@ None of this is needed for C1; leaving it in place is harmless.
 
 ## Follow-ups after cutover
 
-- `setup_server.sh` still installs and enables the venv unit (see A7). It needs a container mode, or a guard that refuses to run while `trading-bot-docker` is enabled.
+- `setup_server.sh` now refuses to run while `trading-bot-docker` is enabled or active (A7). A container-mode setup script would still be useful.
+- Delete `<SNAPSHOT_ID>` (A0) after a clean live week.
 - `docs/DEPLOY.md` still describes the venv deploy. Update it once the container has had a clean live week.
 - Deploying new code becomes: push to `main` → CI pushes `<SHA>` to ECR → on the server, A5's pull + `image.env` edit → `sudo systemctl restart trading-bot-docker`.
