@@ -80,7 +80,12 @@ jobs:
         if: steps.check.outputs.exists == 'false'
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
-        run: docker build -t "$REGISTRY/$REPOSITORY:$IMAGE_TAG" .
+        # --provenance=false: without it BuildKit attaches a provenance
+        # attestation, so the push is an image index plus an attestation
+        # manifest and ECR lists extra untagged entries for one build. This
+        # keeps it to a single image manifest under the SHA tag (and stops
+        # attestations counting toward the lifecycle rule's 10 images).
+        run: docker build --provenance=false -t "$REGISTRY/$REPOSITORY:$IMAGE_TAG" .
 
       - name: Push image
         if: steps.check.outputs.exists == 'false'
