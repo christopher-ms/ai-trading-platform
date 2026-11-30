@@ -26,12 +26,13 @@ Progress and decisions also go in `docs/PROJECT_LOG.md`; problems and test runs 
 
 - [x] The workflow builds the image and pushes it to ECR, tagged with the commit SHA (never `latest`; see `docs/INFRA_PLAN.md`). Only on `main`, and only after the tests pass.
       Done early, Nov 27: `14d1d89`'s full-SHA tag is in ECR (third attempt; the push role also needed `ecr:BatchGetImage`, `docs/POSTMORTEMS.md`). Actions bumped to Node 24 versions.
-- [ ] Prepare EC2 (no cutover yet):
+- [ ] Prepare EC2 (no cutover yet). Written up step by step in `docs/CONTAINER_CUTOVER.md` Part A (Nov 29); not run yet:
   - Give the instance role ECR pull permission.
   - Install Docker.
   - Set the IMDSv2 hop limit to 2, so the container can reach the instance role.
   - Mount the host's `logs/` into the container so the CloudWatch agent still ships it. The container runs as uid 1000 (`bot`), so the host directory must be writable by uid 1000.
-- [ ] Write the rollback commands down: stop the container, then `systemctl enable --now trading-bot`.
+- [x] Write the rollback commands down: stop the container, then `systemctl enable --now trading-bot`.
+      Done Nov 29: `docs/CONTAINER_CUTOVER.md` Part C. The container runs under its own systemd unit, `trading-bot-docker.service`, which conflicts with `trading-bot.service`, instead of under `--restart unless-stopped`.
 
 ## Sun Nov 29 (cutover)
 

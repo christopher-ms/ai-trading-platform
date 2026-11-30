@@ -1,0 +1,43 @@
+[Unit]
+Description=AI trading bot in Docker (Alpaca paper trading loop)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+# Never run alongside the venv unit: two live copies double-trade (CLAUDE.md).
+# Starting either unit stops the other.
+Conflicts=trading-bot.service
+
+[Service]
+Type=simple
+# IMAGE=<registry>/trading-bot:<full commit SHA>. Deploying or rolling back
+# means editing this file and restarting, never rebuilding.
+EnvironmentFile=/etc/trading-bot/image.env
+# A container left over from an unclean stop would make --name clash.
+ExecStartPre=-/usr/bin/docker rm -f trading-bot
+# --pull never: only run an image already pulled by hand (docs/CONTAINER_CUTOVER.md),
+#   so a boot never depends on ECR or on registry credentials.
+# --init: Python as PID 1 ignores SIGTERM, so without it every stop waits
+#   for the SIGKILL timeout.
+# --entrypoint python ... -m src.main: overrides the image's --dry-run CMD.
+#   This is the live loop (run_forever).
+# No --restart: systemd is the only supervisor. A Docker restart policy
+#   as well would give two things restarting the same bot.
+# The logs mount keeps logs/trading.log at the path the CloudWatch agent
+#   already ships. The container user is uid 1000, the same as `ubuntu`.
+ExecStart=/usr/bin/docker run --rm --name trading-bot \
+    --pull never \
+    --init \
+    --env-file /home/ubuntu/ai-trading-platform/.env \
+    --volume /home/ubuntu/ai-trading-platform/logs:/app/logs \
+    --log-opt max-size=10m --log-opt max-file=3 \
+    --entrypoint python \
+    ${IMAGE} -m src.main
+ExecStop=/usr/bin/docker stop --time 30 trading-bot
+TimeoutStopSec=60
+# Same as the venv unit: restart on crash and after a reboot, with a 30s pause
+# so a crash-on-startup bug doesn't hammer Alpaca/Finnhub.
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

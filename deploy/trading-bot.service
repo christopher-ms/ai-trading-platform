@@ -2,6 +2,8 @@
 Description=AI trading bot (Alpaca paper trading loop)
 Wants=network-online.target
 After=network-online.target
+# Never run alongside the container unit: two live copies double-trade.
+Conflicts=trading-bot-docker.service
 
 [Service]
 Type=simple
