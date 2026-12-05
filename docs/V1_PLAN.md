@@ -2,6 +2,8 @@
 
 Originally planned for Nov 21–29, 2026. Revised on Nov 26: by then none of the Nov 21–25 items had been started, so the container cutover moved from Thanksgiving to the weekend of Nov 28–29. A weekend works for the same reason a holiday does: the market is closed, so nothing can trade while the bot is between hosts.
 
+Revised again on Dec 5: Part A wasn't finished over Nov 28–29, so the server prep moved to Sat Dec 5, the cutover to Sun Dec 6, and the first live day in the container to Mon Dec 7.
+
 Progress and decisions also go in `docs/PROJECT_LOG.md`; problems and test runs go in `docs/ISSUES.md`.
 
 ## Thu Nov 26 (Thanksgiving, market closed)
@@ -26,15 +28,18 @@ Progress and decisions also go in `docs/PROJECT_LOG.md`; problems and test runs 
 
 - [x] The workflow builds the image and pushes it to ECR, tagged with the commit SHA (never `latest`; see `docs/INFRA_PLAN.md`). Only on `main`, and only after the tests pass.
       Done early, Nov 27: `14d1d89`'s full-SHA tag is in ECR (third attempt; the push role also needed `ecr:BatchGetImage`, `docs/POSTMORTEMS.md`). Actions bumped to Node 24 versions.
-- [ ] Prepare EC2 (no cutover yet). Written up step by step in `docs/CONTAINER_CUTOVER.md` Part A (Nov 29); not run yet:
-  - Give the instance role ECR pull permission.
-  - Install Docker.
-  - Set the IMDSv2 hop limit to 2, so the container can reach the instance role.
-  - Mount the host's `logs/` into the container so the CloudWatch agent still ships it. The container runs as uid 1000 (`bot`), so the host directory must be writable by uid 1000.
 - [x] Write the rollback commands down: stop the container, then `systemctl enable --now trading-bot`.
       Done Nov 29: `docs/CONTAINER_CUTOVER.md` Part C. The container runs under its own systemd unit, `trading-bot-docker.service`, which conflicts with `trading-bot.service`, instead of under `--restart unless-stopped`.
 
-## Sun Nov 29 (cutover)
+## Sat Dec 5 (Part A)
+
+- [ ] Prepare EC2 (no cutover yet). Written up step by step in `docs/CONTAINER_CUTOVER.md` Part A (Nov 29):
+  - [x] Grow the root volume to 16 GiB (A0). Done Dec 3: filesystem now 15G, 9.8G free.
+  - [x] Give the instance role ECR pull permission (A1). Done Nov 29: `trading-bot-ec2-ecr-pull` attached.
+  - [ ] Install Docker.
+  - [ ] Mount the host's `logs/` into the container so the CloudWatch agent still ships it. The container runs as uid 1000 (`bot`), so the host directory must be writable by uid 1000.
+
+## Sun Dec 6 (cutover)
 
 - [ ] Run the container on EC2 in `--dry-run` while systemd is still live. This checks reading from DynamoDB and the instance-role credentials. It doesn't check writes, because dry run skips them.
 - [ ] Run `systemctl stop` and `systemctl disable` on the trading-bot service. Disable it but don't delete it, so you can roll back.
@@ -45,12 +50,12 @@ Progress and decisions also go in `docs/PROJECT_LOG.md`; problems and test runs 
   - The offline alarm is still OK.
 - [ ] Reboot the instance and confirm only one copy comes back: the container, not systemd.
 
-## Mon Nov 30 (first live day in the container)
+## Mon Dec 7 (first live day in the container)
 
 - [ ] Watch the first live cycles with `aws logs tail`. Make no changes during market hours.
 - [ ] After the first live cycle, confirm DynamoDB rows are being written.
 
-## Week of Nov 30 (light)
+## Week of Dec 7 (light)
 
 - [ ] README, architecture diagram, and screenshots (no account ID).
 - [ ] Resume and LinkedIn bullets (SAA, this project, Lockheed bullets with real numbers), plus 20 minutes of unaided Python.

@@ -2,7 +2,7 @@
 
 How to move the live bot on EC2 from the systemd + venv service (`trading-bot.service`) to a container pulled from ECR (`trading-bot-docker.service`). Part A prepares the server and changes nothing about the running bot. Part B is the cutover. Part C is rollback.
 
-Written Nov 29, 2026. Nothing in this file has been run yet.
+Written Nov 29, 2026. Done so far: A0 (volume grown to 16 GiB, Dec 3) and A1 (pull policy attached Nov 29). A2 needed no change. A3 onward, Part B and Part C have not been run yet.
 
 Files:
 
@@ -12,7 +12,7 @@ Files:
 | `deploy/trading-bot-docker.service` | systemd unit that runs the image in live mode, with `logs/` mounted |
 | `deploy/trading-bot.service` | The existing venv unit, now with `Conflicts=trading-bot-docker.service` |
 
-**Which image:** the runtime code (`src/`, `requirements.txt`, `Dockerfile`) hasn't changed since `ced2e52`, the commit on the server. So any image from `14d1d89` onward runs the same code the server runs now. Use the newest SHA in ECR, which will be the `--provenance=false` commit once it's pushed.
+**Which image:** the runtime code (`src/`, `requirements.txt`, `Dockerfile`) hasn't changed since `ced2e52`, the commit on the server. So any image from `14d1d89` onward runs the same code the server runs now. Use the newest SHA in ECR.
 
 **Only one live copy, ever.** The two units conflict, so starting either one stops the other. A `docker run` started by hand outside systemd is *not* covered by that, so never start the live loop by hand.
 
@@ -24,7 +24,9 @@ Placeholders: `<ACCOUNT_ID>`, `<INSTANCE_ID>`, `<VOLUME_ID>`, `<SNAPSHOT_ID>`, `
 
 None of these steps restart or stop `trading-bot.service`.
 
-### A0. Grow the root volume from 8 to 16 GiB (before installing Docker)
+### A0. Grow the root volume from 8 to 16 GiB (before installing Docker): done
+
+**Done Dec 3.** The volume is 16 GiB, and `df -h /` on the server shows a 15G filesystem with 9.8G free.
 
 The root disk is 71% used, with 2.0 GB free. Docker plus two images (the live one and the rollback one, C2) would push it past 90%. Growing a gp3 volume is done online, with no reboot and no bot stop. Two limits to know: a volume can't be shrunk again, and it can't be modified a second time for 6 hours. The extra 8 GiB costs about $0.64 a month.
 
@@ -46,7 +48,7 @@ aws ec2 create-snapshot --volume-id <VOLUME_ID> --region us-east-1 \
 aws ec2 wait snapshot-completed --snapshot-ids <SNAPSHOT_ID> --region us-east-1
 ```
 
-The snapshot is crash-consistent, which is fine for this disk: the bot's state lives in DynamoDB, not on it. It costs a few cents a month; delete it after a clean live week.
+The snapshot is crash-consistent, which is fine for this disk: the bot's state lives in DynamoDB, not on it. It costs a few cents a month; delete it once the container runs live and the restore is verified.
 
 **3. Grow the volume:**
 
@@ -76,7 +78,9 @@ A t3 instance shows its EBS disk as NVMe, so the device is `nvme0n1` and not `xv
 
 If something goes wrong here, the bot keeps running on the old 8 GiB size. A broken filesystem would mean restoring from `<SNAPSHOT_ID>`, so don't skip step 2.
 
-### A1. ECR pull permission for the instance role (AWS console, as `chris`)
+### A1. ECR pull permission for the instance role (AWS console, as `chris`): done
+
+**Done Nov 29:** `trading-bot-ec2-ecr-pull` is attached to the `trading-bot-ec2` role.
 
 1. **IAM → Policies → Create policy → JSON:** paste `deploy/ec2-ecr-pull-iam-policy.json`. Name it `trading-bot-ec2-ecr-pull`.
 2. **IAM → Roles → `trading-bot-ec2` → Add permissions → Attach policies:** attach `trading-bot-ec2-ecr-pull`.
@@ -205,7 +209,7 @@ Then confirm:
 - From the laptop, `aws logs tail /trading-bot/trading.log --since 15m --region us-east-1` shows the container's lines.
 - The `trading-bot-offline` alarm stays OK.
 - `sudo reboot`, then once it's back: `systemctl is-active trading-bot trading-bot-docker` → `inactive` / `active`, and `docker ps` shows one container.
-- On the first market day (Mon Nov 30), after the first cycle, check that DynamoDB rows are being written.
+- On the first market day (Mon Dec 7), after the first cycle, check that DynamoDB rows are being written.
 
 This replaces the V1 plan's `--restart unless-stopped`: systemd supervises the container, so Docker must not restart it as well.
 
@@ -255,6 +259,6 @@ None of this is needed for C1; leaving it in place is harmless.
 ## Follow-ups after cutover
 
 - `setup_server.sh` now refuses to run while `trading-bot-docker` is enabled or active (A7). A container-mode setup script would still be useful.
-- Delete `<SNAPSHOT_ID>` (A0) after a clean live week.
+- Delete the pre-grow snapshot (`<SNAPSHOT_ID>`, A0) once the container runs live and the restore is verified.
 - `docs/DEPLOY.md` still describes the venv deploy. Update it once the container has had a clean live week.
 - Deploying new code becomes: push to `main` → CI pushes `<SHA>` to ECR → on the server, A5's pull + `image.env` edit → `sudo systemctl restart trading-bot-docker`.
