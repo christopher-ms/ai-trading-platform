@@ -24,9 +24,14 @@ ExecStartPre=-/usr/bin/docker rm -f trading-bot
 #   as well would give two things restarting the same bot.
 # The logs mount keeps logs/trading.log at the path the CloudWatch agent
 #   already ships. The container user is uid 1000, the same as `ubuntu`.
+# --memory=450m --memory-swap=450m: a hard 450 MB cap with no swap on top.
+#   The A6 dry run fit in 300 MB of RAM with no swap (--memory=300m
+#   --memory-swap=300m). Over the cap the kernel kills the bot,
+#   and Restart=always brings it back 30s later.
 ExecStart=/usr/bin/docker run --rm --name trading-bot \
     --pull never \
     --init \
+    --memory=450m --memory-swap=450m \
     --env-file /home/ubuntu/ai-trading-platform/.env \
     --volume /home/ubuntu/ai-trading-platform/logs:/app/logs \
     --log-opt max-size=10m --log-opt max-file=3 \

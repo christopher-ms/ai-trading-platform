@@ -139,7 +139,7 @@ echo 'IMAGE=<REGISTRY>/trading-bot:<SHA>' | sudo tee /etc/trading-bot/image.env
 
 **Done Dec 5, all three passed:**
 1. Credentials: `assumed-role/trading-bot-ec2/<instance-id>`.
-2. Dry run: exit 0, all 14 tickers analyzed, 0 would have traded, no `DynamoDB |` warnings. It ran with an added `--memory=300m`, which isn't in the command below.
+2. Dry run: exit 0, all 14 tickers analyzed, 0 would have traded, no `DynamoDB |` warnings. It ran with an added `--memory=300m --memory-swap=300m`, which isn't in the command below, so the bot fit in 300 MB of RAM with no swap.
 3. `logs/`: owned by uid 1000 (`ubuntu`), mode 775.
 
 ```
