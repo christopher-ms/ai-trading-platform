@@ -122,7 +122,7 @@ The helper gets an ECR token from the instance role whenever Docker needs one, s
 
 ### A5. Pull the image and record which one runs (on the server): done
 
-**Done Dec 5.**
+**Done Dec 5:** image `bdc623a`, 558 MB on disk (132 MB compressed), 8.9G free on `/` after the pull.
 
 ```
 df -h /                                    # need roughly 1.5 GB free
@@ -137,7 +137,10 @@ echo 'IMAGE=<REGISTRY>/trading-bot:<SHA>' | sudo tee /etc/trading-bot/image.env
 
 ### A6. Checks inside a container, still alongside the live bot (on the server): done
 
-**Done Dec 5.**
+**Done Dec 5, all three passed:**
+1. Credentials: `assumed-role/trading-bot-ec2/<instance-id>`.
+2. Dry run: exit 0, all 14 tickers analyzed, 0 would have traded, no `DynamoDB |` warnings. It ran with an added `--memory=300m`, which isn't in the command below.
+3. `logs/`: owned by uid 1000 (`ubuntu`), mode 775.
 
 ```
 IMAGE=<REGISTRY>/trading-bot:<SHA>
