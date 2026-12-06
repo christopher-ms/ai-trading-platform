@@ -2,7 +2,7 @@
 
 How to move the live bot on EC2 from the systemd + venv service (`trading-bot.service`) to a container pulled from ECR (`trading-bot-docker.service`). Part A prepares the server and changes nothing about the running bot. Part B is the cutover. Part C is rollback.
 
-Written Nov 29, 2026. Done so far: A0 (volume grown to 16 GiB, Dec 3) and A1 (pull policy attached Nov 29). A2 needed no change. A3 onward, Part B and Part C have not been run yet.
+Written Nov 29, 2026. Done so far: A0 (volume grown to 16 GiB, Dec 3) and A1 (pull policy attached Nov 29). A2 needed no change. A3–A6 done Dec 5. A7, Part B and Part C have not been run yet.
 
 Files:
 
@@ -93,7 +93,9 @@ This is a separate policy, so the existing `trading-bot-ec2` policy (DynamoDB + 
 
 Why it matters: a container on Docker's default bridge network is one network hop further from the metadata service than the host. With a hop limit of 1, the IMDSv2 token response is dropped before it reaches the container. boto3 then finds no credentials, and every DynamoDB call fails. Because persistence is best-effort, that would show up only as `DynamoDB |` warnings, while the bot kept trading without state restore. Check 1 in A6 confirms the container really gets the role's credentials.
 
-### A3. Install Docker and the ECR credential helper (on the server)
+### A3. Install Docker and the ECR credential helper (on the server): done
+
+**Done Dec 5.**
 
 ```
 sudo apt-get update
@@ -106,7 +108,9 @@ Both packages come from Ubuntu's own archive, so `unattended-upgrades` keeps the
 
 Memory check: the Docker daemon adds roughly 50–100 MB, on a 1 GB t3.micro with 1 GB swap. Check `free -m` after install. The venv bot and the container never run at the same time, except for the one-off dry run in A6.
 
-### A4. Registry login via the credential helper (on the server)
+### A4. Registry login via the credential helper (on the server): done
+
+**Done Dec 5.**
 
 ```
 sudo mkdir -p /root/.docker
@@ -116,7 +120,9 @@ echo '{"credHelpers": {"<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com": "ecr-logi
 
 The helper gets an ECR token from the instance role whenever Docker needs one, so there's no `docker login`, no 12-hour token expiry and no AWS CLI on the server. It runs on the host, so it doesn't depend on the hop limit.
 
-### A5. Pull the image and record which one runs (on the server)
+### A5. Pull the image and record which one runs (on the server): done
+
+**Done Dec 5.**
 
 ```
 df -h /                                    # need roughly 1.5 GB free
@@ -129,7 +135,9 @@ echo 'IMAGE=<REGISTRY>/trading-bot:<SHA>' | sudo tee /etc/trading-bot/image.env
 
 `/etc/trading-bot/image.env` is the only place the deployed SHA lives. To deploy or roll back, change it and restart.
 
-### A6. Checks inside a container, still alongside the live bot (on the server)
+### A6. Checks inside a container, still alongside the live bot (on the server): done
+
+**Done Dec 5.**
 
 ```
 IMAGE=<REGISTRY>/trading-bot:<SHA>

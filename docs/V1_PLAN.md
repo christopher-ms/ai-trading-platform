@@ -36,12 +36,15 @@ Progress and decisions also go in `docs/PROJECT_LOG.md`; problems and test runs 
 - [ ] Prepare EC2 (no cutover yet). Written up step by step in `docs/CONTAINER_CUTOVER.md` Part A (Nov 29):
   - [x] Grow the root volume to 16 GiB (A0). Done Dec 3: filesystem now 15G, 9.8G free.
   - [x] Give the instance role ECR pull permission (A1). Done Nov 29: `trading-bot-ec2-ecr-pull` attached.
-  - [ ] Install Docker.
-  - [ ] Mount the host's `logs/` into the container so the CloudWatch agent still ships it. The container runs as uid 1000 (`bot`), so the host directory must be writable by uid 1000.
+  - [x] Install Docker, set up the ECR credential helper and pull the image (A3–A5). Done Dec 5.
+  - [x] Mount the host's `logs/` into the container so the CloudWatch agent still ships it. The container runs as uid 1000 (`bot`), so the host directory must be writable by uid 1000.
+        Done Dec 5: the writability check is A6 check 3. The mount itself is in `trading-bot-docker.service`, so it takes effect at cutover.
+  - [ ] Install both units without enabling the new one (A7).
 
 ## Sun Dec 6 (cutover)
 
-- [ ] Run the container on EC2 in `--dry-run` while systemd is still live. This checks reading from DynamoDB and the instance-role credentials. It doesn't check writes, because dry run skips them.
+- [x] Run the container on EC2 in `--dry-run` while systemd is still live. This checks reading from DynamoDB and the instance-role credentials. It doesn't check writes, because dry run skips them.
+      Done early, Dec 5, as `docs/CONTAINER_CUTOVER.md` A6.
 - [ ] Run `systemctl stop` and `systemctl disable` on the trading-bot service. Disable it but don't delete it, so you can roll back.
 - [ ] Start the container in live mode with an explicit override of the `--dry-run` default, `--env-file`, and `--restart unless-stopped`.
 - [ ] Verify:
