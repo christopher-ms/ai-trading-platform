@@ -24,6 +24,7 @@ Region: **us-east-1**, the same region as the DynamoDB tables.
    - Instance type: **t3.micro** (1 GB RAM is enough; the script adds 1 GB of swap)
    - Key pair: create one (`trading-bot`, .pem) and save it somewhere outside the repo, e.g. `~/.ssh/trading-bot.pem`
    - Network: allow SSH **from My IP only**. No other inbound ports: the bot only makes outbound calls.
+     If your home IP changes (router reset, ISP outage), `ssh` will hang and time out. Fix it in **EC2 → Security Groups → inbound rules**: set the port 22 rule's source to *My IP* again (ISSUES #25).
    - Storage: the default 8 GB gp3 is fine
    - Advanced details → IAM instance profile: `trading-bot-ec2`
 4. Note the instance's public IPv4 address. It changes if the instance is stopped and started; attach an Elastic IP if that gets annoying.
