@@ -2,7 +2,7 @@
 
 How to move the live bot on EC2 from the systemd + venv service (`trading-bot.service`) to a container pulled from ECR (`trading-bot-docker.service`). Part A prepares the server and changes nothing about the running bot. Part B is the cutover. Part C is rollback.
 
-Written Nov 29, 2026. Done so far: A0 (volume grown to 16 GiB, Dec 3) and A1 (pull policy attached Nov 29). A2 needed no change. A3–A6 done Dec 5. A7, Part B and Part C have not been run yet.
+Written Nov 29, 2026. Done so far: A0 (volume grown to 16 GiB, Dec 3) and A1 (pull policy attached Nov 29). A2 needed no change. A3–A6 done Dec 5. A7 and Part B done Dec 6: the container has been the live bot since 13:28 ET (18:28 UTC). Part C has not been run.
 
 Files:
 
@@ -48,7 +48,7 @@ aws ec2 create-snapshot --volume-id <VOLUME_ID> --region us-east-1 \
 aws ec2 wait snapshot-completed --snapshot-ids <SNAPSHOT_ID> --region us-east-1
 ```
 
-The snapshot is crash-consistent, which is fine for this disk: the bot's state lives in DynamoDB, not on it. It costs a few cents a month; delete it once the container runs live and the restore is verified.
+The snapshot is crash-consistent, which is fine for this disk: the bot's state lives in DynamoDB, not on it. It costs a few cents a month; delete it after a clean live week in the container.
 
 **3. Grow the volume:**
 
@@ -166,7 +166,9 @@ The dry run deliberately doesn't mount `logs/`. The live bot is writing `trading
 
 The dry run doesn't check DynamoDB *writes*, since dry run skips them. The first live cycle does (Part B).
 
-### A7. Install both units, without enabling the new one (laptop, then server)
+### A7. Install both units, without enabling the new one (laptop, then server): done
+
+**Done Dec 6**, before the cutover.
 
 From the laptop (Git Bash, repo root), copying only the two unit files:
 
@@ -195,7 +197,9 @@ Prep is done when A1–A7 pass and `trading-bot` is still the only thing running
 
 ---
 
-## Part B: cutover (market closed: weekend or after 4pm ET)
+## Part B: cutover (market closed: weekend or after 4pm ET): done
+
+**Done Sun Dec 6, 13:28 ET (18:28 UTC).** One container running. The journal was clean: credentials came from the instance role, and there were no `DynamoDB |` warnings. The `logs/` mount works, and CloudWatch received the lines. The `trading-bot-offline` alarm stayed OK (alarm history read Dec 8: `OK` since Oct 24, no state change since). Memory at idle was 156.5 MiB of the 450 MiB cap. Reboot test passed: `trading-bot` inactive, `trading-bot-docker` active, with a new container ID. Still to check: DynamoDB writes, after Monday's first live cycle. Cycles run at :03 past the hour, so that's about 10:03 AM ET on Dec 7.
 
 ```
 # Before: note the current state
@@ -216,11 +220,12 @@ tail -f /home/ubuntu/ai-trading-platform/logs/trading.log
 
 Then confirm:
 
-- The startup lines show DynamoDB state restored, and there are no `DynamoDB |` warnings.
+- No `DynamoDB |` warnings; `Market is currently closed` each cycle.
 - From the laptop, `aws logs tail /trading-bot/trading.log --since 15m --region us-east-1` shows the container's lines.
 - The `trading-bot-offline` alarm stays OK.
 - `sudo reboot`, then once it's back: `systemctl is-active trading-bot trading-bot-docker` → `inactive` / `active`, and `docker ps` shows one container.
-- On the first market day (Mon Dec 7), after the first cycle, check that DynamoDB rows are being written.
+- On the first market day (Mon Dec 7), after the first cycle (about 10:03 AM ET), check that DynamoDB rows are being written.
+  **Done:** the Dec 7 rows in `trading-daily-risk-state` (15:03 UTC) and `trading-monitoring-daily-state` (last update 20:06 UTC) were written by the container.
 
 This replaces the V1 plan's `--restart unless-stopped`: systemd supervises the container, so Docker must not restart it as well.
 
@@ -270,6 +275,6 @@ None of this is needed for C1; leaving it in place is harmless.
 ## Follow-ups after cutover
 
 - `setup_server.sh` now refuses to run while `trading-bot-docker` is enabled or active (A7). A container-mode setup script would still be useful.
-- Delete the pre-grow snapshot (`<SNAPSHOT_ID>`, A0) once the container runs live and the restore is verified.
+- Delete the pre-grow snapshot (`<SNAPSHOT_ID>`, A0) after a clean live week in the container.
 - `docs/DEPLOY.md` still describes the venv deploy. Update it once the container has had a clean live week.
 - Deploying new code becomes: push to `main` → CI pushes `<SHA>` to ECR → on the server, A5's pull + `image.env` edit → `sudo systemctl restart trading-bot-docker`.
