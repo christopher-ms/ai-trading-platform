@@ -1,10 +1,19 @@
 # Email alerting for the trading bot: CloudWatch Logs -> metric filter ->
 # metric -> alarm -> SNS topic -> email. Nothing here touches the bot or
-# the EC2 instance; it only reads the log group the CloudWatch agent
-# already ships to.
+# the EC2 instance; it manages the log group the CloudWatch agent
+# ships to.
 
-data "aws_cloudwatch_log_group" "trading" {
-  name = var.log_group_name
+# Created by the CloudWatch agent on first ship and imported in imports.tf.
+# retention_in_days must match deploy/cloudwatch-agent.json, which also sets it.
+resource "aws_cloudwatch_log_group" "trading" {
+  name              = var.log_group_name
+  retention_in_days = 90
+  log_group_class   = "STANDARD"
+
+  # Destroying this deletes every stored log line.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # The middle layer: alarms publish to this topic, and the topic fans each
@@ -27,7 +36,7 @@ resource "aws_sns_topic_subscription" "email" {
 # treats that missing data as the failure signal.
 resource "aws_cloudwatch_log_metric_filter" "log_lines" {
   name           = "trading-bot-log-lines"
-  log_group_name = data.aws_cloudwatch_log_group.trading.name
+  log_group_name = aws_cloudwatch_log_group.trading.name
   pattern        = ""
 
   metric_transformation {
