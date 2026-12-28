@@ -28,3 +28,23 @@ import {
   to = aws_iam_role_policy_attachment.ec2_ecr_pull
   id = "trading-bot-ec2/arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/trading-bot-ec2-ecr-pull"
 }
+
+import {
+  to = aws_dynamodb_table.daily_risk_state
+  id = "trading-daily-risk-state"
+}
+
+import {
+  to = aws_dynamodb_table.trailing_stops
+  id = "trading-trailing-stops"
+}
+
+import {
+  to = aws_dynamodb_table.monitoring_daily_state
+  id = "trading-monitoring-daily-state"
+}
+
+import {
+  to = aws_dynamodb_table.trade_history
+  id = "trading-trade-history"
+}
