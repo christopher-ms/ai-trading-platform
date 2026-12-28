@@ -1,0 +1,72 @@
+# DO NOT apply with real keys while the server bot is running.
+#
+# This is the live loop. The EC2 bot trades the same Alpaca paper account, and
+# two live copies double-trade (CLAUDE.md). Kubernetes can't see the EC2 bot, so
+# nothing here prevents that. To test, use ../job-dryrun.yaml instead.
+#
+# This file sits in its own folder so that `kubectl apply -f k8s/` skips it.
+# Adding -R (recursive) would still include it, so never use -R on k8s/.
+
+# Which API group and version defines this kind. Deployments live in "apps".
+apiVersion: apps/v1
+# A Deployment keeps a set number of pods running and replaces any that die,
+# the job systemd does on the server.
+kind: Deployment
+metadata:
+  name: trading-bot
+  namespace: trading-bot
+spec:
+  # How many copies to run. Never raise this: each copy would trade on its own.
+  replicas: 1
+  # What to do on an update. Recreate stops the old pod before starting the new
+  # one. The default (RollingUpdate) overlaps them, giving two live bots.
+  strategy:
+    type: Recreate
+  # How the Deployment finds its own pods. Must match template.metadata.labels.
+  selector:
+    matchLabels:
+      app: trading-bot
+  # The pod to create. Everything below describes the pod, not the Deployment.
+  template:
+    metadata:
+      labels:
+        app: trading-bot
+    spec:
+      # Stands in for `docker run --init` on the server. Python as PID 1 ignores
+      # SIGTERM, so every stop would wait for the kill timeout. Sharing the
+      # process namespace makes Kubernetes' small "pause" process PID 1 instead.
+      shareProcessNamespace: true
+      # Seconds between SIGTERM and SIGKILL on a stop. Same as the server's
+      # `docker stop --time 30` (also the Kubernetes default).
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: bot
+          image: trading-bot:local
+          # Never contact a registry. The image must already be on the node,
+          # put there by `kind load`. The server uses `--pull never`.
+          imagePullPolicy: Never
+          # Replaces the image's ENTRYPOINT. Setting it also drops the image's
+          # CMD (--dry-run), so this really is the live loop.
+          command: ["python", "-m", "src.main"]
+          # Turns every key in the Secret into an environment variable, like
+          # `--env-file` on the server. The Secret is created by hand (../README.md).
+          # Without it the pod waits, then starts by itself once it exists.
+          envFrom:
+            - secretRef:
+                name: bot-env
+          # Individual variables. These win over envFrom when names clash.
+          env:
+            # .env says true, but there are no AWS keys here, so turn DynamoDB
+            # off. The cost: a pod restart forgets the day's trade count,
+            # loss-limit halt and trailing stops.
+            - name: DYNAMODB_ENABLED
+              value: "false"
+          resources:
+            # What the scheduler sets aside when choosing a node. Not a cap.
+            requests:
+              memory: 200Mi
+            # Hard cap. Going over it gets the container killed (OOMKilled) and
+            # restarted. Mi is 1024*1024 bytes, the same as Docker's "m", so
+            # this equals the server's --memory=450m.
+            limits:
+              memory: 450Mi

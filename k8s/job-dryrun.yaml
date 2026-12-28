@@ -1,0 +1,51 @@
+# One dry-run cycle at any hour: real data and real Claude calls, but no orders
+# and no DynamoDB writes. Safe while the server bot is running.
+
+# Which API group and version defines this kind. Jobs live in "batch".
+apiVersion: batch/v1
+# A Job runs a pod until it finishes, instead of keeping it alive forever.
+kind: Job
+metadata:
+  name: trading-bot-dryrun
+  namespace: trading-bot
+spec:
+  # Retries after a failure. 0 means one attempt, so a crash stays visible and
+  # doesn't spend more Claude calls.
+  backoffLimit: 0
+  # The pod to create.
+  template:
+    metadata:
+      # Different from the Deployment's label, so its selector never matches
+      # this pod.
+      labels:
+        app: trading-bot-dryrun
+    spec:
+      # Don't restart the container in place when it exits. A Job must set this
+      # to Never or OnFailure; the pod default (Always) isn't allowed.
+      restartPolicy: Never
+      containers:
+        - name: bot
+          image: trading-bot:local
+          # Never contact a registry; use the image put there by `kind load`.
+          imagePullPolicy: Never
+          # Replaces the image's ENTRYPOINT and CMD. Keep --dry-run: without it
+          # this Job would run the live loop.
+          command: ["python", "-m", "src.main", "--dry-run"]
+          # Turns every key in the Secret into an environment variable.
+          envFrom:
+            - secretRef:
+                name: bot-env
+          # Individual variables. These win over envFrom when names clash.
+          env:
+            # There are no AWS keys here, so skip DynamoDB (a dry run would
+            # still try to read from it). docker-compose.yml does the same.
+            - name: DYNAMODB_ENABLED
+              value: "false"
+          # Same numbers as the live loop, so this also tests the memory cap.
+          resources:
+            # What the scheduler sets aside when choosing a node. Not a cap.
+            requests:
+              memory: 200Mi
+            # Hard cap. Going over it gets the container killed (OOMKilled).
+            limits:
+              memory: 450Mi

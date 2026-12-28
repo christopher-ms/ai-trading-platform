@@ -1,0 +1,6 @@
+# A namespace is a named folder inside the cluster. Keeping everything for the
+# bot in one means deleting the namespace cleans up all of it at once.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trading-bot
