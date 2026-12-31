@@ -1,3 +1,5 @@
+> **Out of date:** this page still describes the old venv deploy. The current deploy is the image-based flow in the README's [Running it](../README.md#running-it) section; see [CONTAINER_CUTOVER.md](CONTAINER_CUTOVER.md) for the details.
+
 # Deploying to AWS (EC2)
 
 The bot runs as a systemd service on one small EC2 instance. systemd restarts it after a crash or a reboot, and its log file is shipped to CloudWatch Logs. DynamoDB access and log shipping both go through an **instance role**, so no AWS access keys live on the server.

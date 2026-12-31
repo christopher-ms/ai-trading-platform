@@ -59,6 +59,7 @@ One cycle: the bot pulls price history (yfinance) and recent headlines (Finnhub)
 - Terraform covers ECR, the IAM role and instance profile, the log group, alerts, and the DynamoDB tables. The EC2 instance, two IAM policy documents, and the security group are still hand-made.
 - The SSH rule on the security group is tied to my home IP.
 - Deploys are manual: the server pulls a new image and the service is restarted by hand.
+- `docs/DEPLOY.md` still describes the old venv deploy and is out of date. The current deploy is the image-based flow in [Running it](#running-it).
 - Kubernetes is local only: manifests in `k8s/`, verified with a dry-run Job on a kind cluster. The live bot runs under systemd, not Kubernetes. It is a singleton, so running a second live copy would double-trade.
 - Single instance, paper money only.
 
