@@ -31,7 +31,7 @@ Region: **us-east-1**, the same region as the DynamoDB tables.
 
 ## 2. Deploy (from the laptop, Git Bash, repo root)
 
-Commit first, since `push.sh` ships `HEAD` and not the working tree.
+Commit first, since `push.sh` ships `HEAD` and not the working tree. It also copies your `.env`: `DYNAMODB_ENABLED` must be `true` on the server, or the bot runs without persisted risk state.
 
 ```
 bash deploy/push.sh <server-ip> ~/.ssh/trading-bot.pem
